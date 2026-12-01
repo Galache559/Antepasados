@@ -319,7 +319,7 @@ body.app-mode{overflow-x:auto;overflow-y:auto;-webkit-overflow-scrolling:touch}
 <div class="tree-header">
 <h2>Árbol familiar</h2>
 <div style="display:flex;gap:8px;flex-wrap:wrap">
-<button class="btn gold" onclick="nuevaPersona(true)">+ Añadir antepasado</button>
+<button class="btn gold" onclick="nuevaGeneracionAntepasados()">+ Añadir generación</button>
 <button class="btn" onclick="nuevaPersona(false)">+ Nueva persona</button>
 </div>
 </div>
@@ -1221,6 +1221,8 @@ p.nacimientoLugar||"";
 p.padre=p.padre||"";
 
 p.madre=p.madre||"";
+p.padreId=p.padreId||"";
+p.madreId=p.madreId||"";
 
 p.certeza=
 p.certeza||"Pendiente";
@@ -1700,34 +1702,60 @@ html.push(`
 
 }
 
+function obtenerUltimoAntepasado(){
+ let actual=buscarPersonaNombre("Francisco Galache Fraile");
+ const vistos=new Set();
+ while(actual && actual.padreId && !vistos.has(actual.id)){
+  vistos.add(actual.id);
+  const padre=getPersona(actual.padreId);
+  if(!padre)break;
+  actual=padre;
+ }
+ return actual;
+}
+
 function dibujarArbol(){
-const cont=document.getElementById("tree");
-if(!cont)return;
-const nombres=[
-"José Antonio Vázquez Galache","María Jesús Ruiz Montilla",
-"Violeta Galache Rubio","Plácido Vázquez Martínez",
-"Pedro Galache Romero","Francisca Rubio Rubio",
-"Pedro Galache Ayres","Isabel Romero Sánchez",
-"Celestino Galache García","Teodora Ayres",
-"Santiago Galache García","Florentina García",
-"Joseph Galache Melgar","Josefa García Paradinas",
-"Francisco Galache Fraile","María Melgar"
-];
-const ps=nombres.map(buscarPersonaNombre);
-let html=[];
-for(let i=0;i<ps.length;i+=2){
-const a=ps[i],b=ps[i+1];
-const u=db.uniones.find(x=>(x.persona1Id===a?.id&&x.persona2Id===b?.id)||(x.persona1Id===b?.id&&x.persona2Id===a?.id));
-if(u){
-html.push(`<div class="generation"><div class="generation-title">Generación ${i/2+1}</div>${renderUnionCard(u)}</div>`);
-}else{
-html.push(`<div class="generation"><div class="generation-title">Generación ${i/2+1}</div><div class="tree-row">${tarjetaPersona(a,"galache male")}${tarjetaPersona(b,"female")}</div></div>`);
-}
-if(i<ps.length-2)html.push(`<div class="connector"></div>`);
-}
-const francisco=buscarPersonaNombre("Francisco Galache Fraile");
-html.push(`<div class="add-ancestor"><div class="add-ancestor-title">¿Continuamos hacia atrás?</div><div class="add-ancestor-text">Añade aquí los padres de Francisco Galache Fraile cuando los documentemos.</div><button class="btn gold" onclick="nuevaPersona(true,'${francisco?francisco.id:""}')">+ Añadir antepasado</button></div>`);
-cont.innerHTML=html.join("");
+ const cont=document.getElementById("tree");
+ if(!cont)return;
+ const nombres=[
+  "José Antonio Vázquez Galache","María Jesús Ruiz Montilla",
+  "Violeta Galache Rubio","Plácido Vázquez Martínez",
+  "Pedro Galache Romero","Francisca Rubio Rubio",
+  "Pedro Galache Ayres","Isabel Romero Sánchez",
+  "Celestino Galache García","Teodora Ayres",
+  "Santiago Galache García","Florentina García",
+  "Joseph Galache Melgar","Josefa García Paradinas",
+  "Francisco Galache Fraile","María Melgar"
+ ];
+ const ps=nombres.map(buscarPersonaNombre);
+ let html=[];
+ let generacion=1;
+ for(let i=0;i<ps.length;i+=2){
+  const a=ps[i],b=ps[i+1];
+  const u=db.uniones.find(x=>(x.persona1Id===a?.id&&x.persona2Id===b?.id)||(x.persona1Id===b?.id&&x.persona2Id===a?.id));
+  if(u){
+   html.push(`<div class="generation"><div class="generation-title">Generación ${generacion}</div>${renderUnionCard(u)}</div>`);
+  }else{
+   html.push(`<div class="generation"><div class="generation-title">Generación ${generacion}</div><div class="tree-row">${tarjetaPersona(a,"galache male")}${tarjetaPersona(b,"female")}</div></div>`);
+  }
+  generacion++;
+  if(i<ps.length-2)html.push(`<div class="connector"></div>`);
+ }
+ let hijo=buscarPersonaNombre("Francisco Galache Fraile");
+ const vistos=new Set();
+ while(hijo && (hijo.padreId||hijo.madreId) && !vistos.has(hijo.id)){
+  vistos.add(hijo.id);
+  const padre=getPersona(hijo.padreId),madre=getPersona(hijo.madreId);
+  if(!padre&&!madre)break;
+  html.push(`<div class="connector"></div><div class="generation"><div class="generation-title">Generación ${generacion} · Antepasados</div><div class="tree-row">${padre?tarjetaPersona(padre,"galache male"):""}${madre?tarjetaPersona(madre,"female"):""}</div></div>`);
+  generacion++;
+  hijo=padre||madre;
+ }
+ const objetivo=obtenerUltimoAntepasado()||buscarPersonaNombre("Francisco Galache Fraile");
+ const id=objetivo?objetivo.id:"";
+ const nombre=objetivo?nombreCompleto(objetivo):"Francisco Galache Fraile";
+ html.push(`<div class="connector"></div><div class="add-ancestor"><div class="add-ancestor-title">¿Continuamos hacia atrás?</div><div class="add-ancestor-text">Añade los padres de ${esc(nombre)} para crear la siguiente generación.</div><button class="btn gold" type="button" onclick="nuevaGeneracionAntepasados('${id}')">+ Añadir generación</button></div>`);
+ cont.innerHTML=html.join("");
 }
 
 function buscarPersonas(){
@@ -2152,6 +2180,74 @@ cerrarModal();
 
 }
 );
+
+function nuevaGeneracionAntepasados(hijoId=""){
+ const hijo=getPersona(hijoId)||obtenerUltimoAntepasado()||buscarPersonaNombre("Francisco Galache Fraile");
+ if(!hijo){alert("No se encuentra la persona a la que añadir sus padres.");return;}
+ const padreExistente=getPersona(hijo.padreId)||buscarPersonaNombre(hijo.padre);
+ const madreExistente=getPersona(hijo.madreId)||buscarPersonaNombre(hijo.madre);
+ const partes=(p)=>{
+  const nombre=String(p?.nombre||"").trim();
+  const apellidos=String(p?.apellidos||"").trim();
+  return {nombre,apellidos};
+ };
+ const pa=partes(padreExistente),ma=partes(madreExistente);
+ const form=`<form id="ancestorPairForm">
+  <p class="small">Se crearán o reutilizarán las fichas de los padres y quedarán enlazadas con <strong>${esc(nombreCompleto(hijo))}</strong>. Los datos de nacimiento son opcionales; podrás completar cada ficha después.</p>
+  <div class="form-grid">
+   <h3 style="grid-column:1/-1;color:var(--gold2);margin:8px 0 0">👨 Padre</h3>
+   <div class="field"><label>Nombre</label><input id="apNombre" value="${esc(pa.nombre||String(hijo.padre||"").trim().split(/\s+/)[0]||"")}" required></div>
+   <div class="field"><label>Apellidos</label><input id="apApellidos" value="${esc(pa.apellidos||String(hijo.padre||"").trim().split(/\s+/).slice(1).join(" ")||"")}"></div>
+   <div class="field"><label>Nacimiento (opcional)</label><input id="apNacimiento" value="${esc(padreExistente?.nacimiento||"")}"></div>
+   <div class="field"><label>Lugar de nacimiento (opcional)</label><input id="apLugar" value="${esc(padreExistente?.nacimientoLugar||"")}"></div>
+   <h3 style="grid-column:1/-1;color:var(--gold2);margin:8px 0 0">👩 Madre</h3>
+   <div class="field"><label>Nombre</label><input id="amNombre" value="${esc(ma.nombre||String(hijo.madre||"").trim().split(/\s+/)[0]||"")}" required></div>
+   <div class="field"><label>Apellidos</label><input id="amApellidos" value="${esc(ma.apellidos||String(hijo.madre||"").trim().split(/\s+/).slice(1).join(" ")||"")}"></div>
+   <div class="field"><label>Nacimiento (opcional)</label><input id="amNacimiento" value="${esc(madreExistente?.nacimiento||"")}"></div>
+   <div class="field"><label>Lugar de nacimiento (opcional)</label><input id="amLugar" value="${esc(madreExistente?.nacimientoLugar||"")}"></div>
+  </div>
+  <div class="form-actions"><button class="btn gold" id="btnGuardarAncestros" type="submit">Guardar generación</button><button class="btn" type="button" onclick="cerrarModal()">Cancelar</button></div>
+ </form>`;
+ abrirModal(form);
+ document.getElementById("modalTitulo").textContent="Añadir generación de antepasados";
+ document.getElementById("ancestorPairForm").addEventListener("submit",async function(e){
+  e.preventDefault();
+  const btn=document.getElementById("btnGuardarAncestros");
+  if(btn){btn.disabled=true;btn.textContent="Guardando…";}
+  const asegurar=(nombreId,apellidosId,nacimientoId,lugarId,existente)=>{
+   const nombre=document.getElementById(nombreId).value.trim();
+   const apellidos=document.getElementById(apellidosId).value.trim();
+   if(!nombre)throw new Error("Introduce el nombre de ambos progenitores.");
+   const completo=(nombre+" "+apellidos).trim();
+   let p=buscarPersonaNombre(completo);
+   if(!p){
+    p={id:uid(),nombre,apellidos,variantes:"",nacimiento:"",nacimientoLugar:"",padre:"",madre:"",certeza:"Pendiente",notas:"",principal:false,unionIds:[]};
+    db.personas.push(p);
+   }
+   const nacimiento=document.getElementById(nacimientoId).value.trim();
+   const lugar=document.getElementById(lugarId).value.trim();
+   if(nacimiento)p.nacimiento=nacimiento;
+   if(lugar)p.nacimientoLugar=lugar;
+   return p;
+  };
+  try{
+   const padre=asegurar("apNombre","apApellidos","apNacimiento","apLugar",padreExistente);
+   const madre=asegurar("amNombre","amApellidos","amNacimiento","amLugar",madreExistente);
+   hijo.padreId=padre.id;
+   hijo.madreId=madre.id;
+   hijo.padre=nombreCompleto(padre);
+   hijo.madre=nombreCompleto(madre);
+   const union=db.uniones.find(u=>(u.persona1Id===padre.id&&u.persona2Id===madre.id)||(u.persona1Id===madre.id&&u.persona2Id===padre.id));
+   if(!union)crearUnion(padre,madre);
+   await guardarCompleto();
+   cerrarModal();
+   dibujarTodo();
+  }catch(err){
+   if(btn){btn.disabled=false;btn.textContent="Guardar generación";}
+   alert("No se pudo guardar la generación: "+(err?.message||err));
+  }
+ });
+}
 
 function nuevaPersona(
 antepasado=false
